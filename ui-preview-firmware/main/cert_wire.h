@@ -7,6 +7,9 @@
 void wire_b64(const uint8_t *in,size_t n,char *out);
 bool wire_unb64(const char *in,uint8_t *out,size_t expected);
 bool wire_callsign(const char *s);
+// Certificate identity: optional 1-3 uppercase-letter device prefix + bare call.
+const char *wire_owner_callsign(const char *s);
+const char *wire_validate_owned_bundle(const cJSON *bundle,const uint8_t own_pk[32],const char *owner,int64_t now);
 size_t wire_request_tbs(uint8_t *out,size_t cap,const char *call,const uint8_t pk[32],const char *nonce);
 const char *wire_validate_bundle(const cJSON *bundle,const uint8_t own_pk[32],const char *own_call,int64_t now);
 size_t wire_cert_tbs(const cJSON *cert,uint8_t *out,size_t cap);

@@ -8,6 +8,14 @@ static const char b64chars[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 void wire_b64(const uint8_t *p,size_t n,char *out){size_t k=0;uint32_t acc=0;unsigned bits=0;for(size_t i=0;i<n;i++){acc=(acc<<8)|p[i];bits+=8;while(bits>=6){bits-=6;out[k++]=b64chars[(acc>>bits)&63];}}if(bits)out[k++]=b64chars[(acc<<(6-bits))&63];out[k]=0;}
 bool wire_unb64(const char *s,uint8_t *out,size_t n){if(!s||strlen(s)!=(n*8+5)/6)return false;uint32_t a=0;unsigned bits=0;size_t k=0;for(const char *p=s;*p;p++){const char *v=strchr(b64chars,*p);if(!v)return false;a=(a<<6)|(v-b64chars);bits+=6;if(bits>=8){bits-=8;if(k>=n)return false;out[k++]=(a>>bits)&255;}}return k==n&&(!bits||!(a&((1u<<bits)-1)));}
 bool wire_callsign(const char *s){if(!s)return false;size_t n=strlen(s);if(n<4||n>6||s[0]!='B'||s[1]<'A'||s[1]>'Z'||s[2]<'0'||s[2]>'9')return false;for(size_t i=3;i<n;i++)if(s[i]<'A'||s[i]>'Z')return false;return true;}
+const char *wire_owner_callsign(const char *s){
+ if(wire_callsign(s))return s;
+ if(!s)return NULL;
+ const char *dash=strchr(s,'-');
+ if(!dash||dash-s<1||dash-s>3)return NULL;
+ for(const char *p=s;p<dash;p++)if(*p<'A'||*p>'Z')return NULL;
+ return wire_callsign(dash+1)?dash+1:NULL;
+}
 typedef struct {uint8_t *p;size_t n,cap;bool ok;} Buf;
 static void byte(Buf*b,uint8_t v){if(b->n>=b->cap){b->ok=false;return;}b->p[b->n++]=v;}
 static void head(Buf*b,unsigned m,uint64_t v){if(v<24)byte(b,(m<<5)|v);else{unsigned n=v<=255?1:v<=65535?2:v<=0xffffffff?4:8;byte(b,(m<<5)|(n==1?24:n==2?25:n==4?26:27));for(int i=n-1;i>=0;i--)byte(b,v>>(i*8));}}
@@ -43,7 +51,7 @@ const char *wire_validate_bundle(const cJSON*b,const uint8_t own[32],const char*
  const cJSON*rs=get(r,"subject"),*is=get(i,"subject"),*us=get(u,"subject"),*ri=get(r,"issuer"),*ii=get(i,"issuer"),*re=get(r,"extensions"),*ie=get(i,"extensions");
  uint8_t rp[32],ip[32],up[32],issuer_pk[32];if(!wire_unb64(str(rs,"publicKey"),rp,32)||!wire_unb64(str(is,"publicKey"),ip,32)||!wire_unb64(str(us,"publicKey"),up,32)||!wire_unb64(str(ii,"publicKey"),issuer_pk,32))return "公钥格式错误";
  if(memcmp(up,own,32))return "证书不属于这台 M5";
- if(!wire_callsign(str(us,"callsign"))||!eq(call,str(us,"callsign")))return "证书呼号与设备申请不一致";
+ if(!wire_owner_callsign(str(us,"callsign"))||!eq(call,str(us,"callsign")))return "证书呼号与设备申请不一致";
  int64_t rsn,isn,irsn,uisn,rpath,ipath,start,end,uid,rt,it,ut,rx,ix,ux;
  if(!num(r,"sn",&rsn)||!num(i,"sn",&isn)||!num(ii,"sn",&irsn)||!num(u,"issuerSn",&uisn)||!num(re,"pathLen",&rpath)||!num(ie,"pathLen",&ipath)||!num(get(ie,"uidRange"),"start",&start)||!num(get(ie,"uidRange"),"end",&end)||!num(us,"uid",&uid)||!num(r,"iat",&rt)||!num(r,"exp",&rx)||!num(i,"iat",&it)||!num(i,"exp",&ix)||!num(u,"iat",&ut)||!num(u,"exp",&ux))return "证书数值字段无效";
  if(rsn!=irsn||isn!=uisn||rpath!=1||ipath!=0||!eq(str(ri,"name"),str(rs,"name"))||!eq(str(ii,"name"),str(rs,"name"))||memcmp(rp,issuer_pk,32))return "证书签发关系不匹配";
@@ -52,6 +60,14 @@ const char *wire_validate_bundle(const cJSON*b,const uint8_t own[32],const char*
  if(now>1700000000&&(now<rt||now<it||now<ut||now>=rx||now>=ix||now>=ux))return "证书未生效或已经过期";
  bool cn=false;const cJSON*c; cJSON_ArrayForEach(c,get(ie,"issuingCountries")){if(cJSON_IsString(c)&&!strcmp(c->valuestring,"CN"))cn=true;}if(!cn)return "签发机构未获授权签发中国呼号";
  uint8_t *buf=malloc(4096);if(!buf)return "可用内存不足";bool ok=verify(r,rp,buf)&&verify(i,rp,buf)&&verify(u,ip,buf);free(buf);if(!ok)return "证书数字签名验证失败";return NULL;
+}
+
+// Compare the operator separately; verify/sign the untouched certificate name.
+const char *wire_validate_owned_bundle(const cJSON*b,const uint8_t own[32],const char*owner,int64_t now){
+ const char *full=str(get(get(b,"userCert"),"subject"),"callsign");
+ const char *base=wire_owner_callsign(full);
+ if(!wire_callsign(owner)||!base||strcmp(base,owner))return "证书呼号与设备申请不一致";
+ return wire_validate_bundle(b,own,full,now);
 }
 
 size_t wire_login_tbs(uint8_t*out,size_t cap,int64_t uid,const char*call,const char*host,int port,const uint8_t sfp[32],int64_t now,const uint8_t ufp[32]){Buf b={out,0,cap,true};head(&b,4,12);text(&b,"FMO");head(&b,0,4);text(&b,"serverAuthorizerReqHttp");head(&b,0,uid);text(&b,call);head(&b,0,uid);text(&b,"user");text(&b,host);head(&b,0,port);bytes(&b,sfp,32);head(&b,0,now);bytes(&b,ufp,32);return b.ok?b.n:0;}

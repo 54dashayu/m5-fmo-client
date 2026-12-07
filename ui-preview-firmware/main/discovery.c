@@ -32,7 +32,7 @@ static char owner[65],message[96]="等待联网后自动发现";
 static const char *str(const cJSON*j,const char*k){const cJSON*v=cJSON_GetObjectItemCaseSensitive(j,k);return cJSON_IsString(v)?v->valuestring:NULL;}
 static bool same(const relay_t*a,const relay_t*b){return a->uid==b->uid&&a->port==b->port&&!strcmp(a->host,b->host)&&!strcmp(a->fingerprint,b->fingerprint)&&!strcmp(a->call,b->call);}
 static void status(const char*s){xSemaphoreTake(mutex,portMAX_DELAY);snprintf(message,sizeof(message),"%s",s);xSemaphoreGive(mutex);}
-static bool current_owner(char out[65]){char call[8];uint32_t uid;return identity(NULL,NULL,call,&uid,out,NULL);}
+static bool current_owner(char out[65]){char call[13];uint32_t uid;return identity(NULL,NULL,call,&uid,out,NULL);}
 static bool fresh(candidate_t*c,time_t now){return now>=c->seen&&now-c->seen<1200&&now>=updated&&now-updated<600;}
 static bool usable(candidate_t*c,time_t now){return c->verified>0&&now>=c->verified&&now-c->verified<3600&&fresh(c,now);}
 static bool parse(const cJSON*j,candidate_t*c,time_t now){
@@ -90,7 +90,7 @@ static bool write_all(int fd,const uint8_t*p,size_t n,int64_t deadline){while(n)
 static size_t mqtt_string(uint8_t*p,const char*s){size_t n=strlen(s);p[0]=n>>8;p[1]=n;memcpy(p+2,s,n);return n+2;}
 static bool probe(const relay_t*t,const char*expected_owner){
  if(!public_target(t->host))return false;
- char *password=NULL,call[8],actual[65];uint32_t uid=0;if(!identity(t,&password,call,&uid,actual,NULL)||strcmp(actual,expected_owner)||!password){free(password);return false;}
+ char *password=NULL,call[13],actual[65];uint32_t uid=0;if(!identity(t,&password,call,&uid,actual,NULL)||strcmp(actual,expected_owner)||!password){free(password);return false;}
  char id[64],port[8];snprintf(id,sizeof(id),"M5-check-%lu-%lu",(unsigned long)uid,(unsigned long)t->uid);snprintf(port,sizeof(port),"%d",t->port);
  size_t remaining=10+2+strlen(id)+2+strlen(call)+2+strlen(password);uint8_t*packet=remaining<=6144?malloc(remaining+5):NULL;size_t n=0;
  if(packet){packet[n++]=0x10;size_t v=remaining;do{uint8_t byte=v%128;v/=128;packet[n++]=byte|(v?128:0);}while(v);const uint8_t header[]={0,4,'M','Q','T','T',4,0xc2,0,10};memcpy(packet+n,header,10);n+=10;n+=mqtt_string(packet+n,id);n+=mqtt_string(packet+n,call);n+=mqtt_string(packet+n,password);}

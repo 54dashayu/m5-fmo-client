@@ -2,12 +2,12 @@
 
 让 M5 FIRE 类和 Xingzhi Cube 小智硬件通过 Wi-Fi 独立接入 FMO 中继，使用内置麦克风与扬声器通联。共用源码、分别构建两种板型固件，不能交叉刷写。
 
-**当前版本：M5 与小智均为 0.7.79。** SSTV 发射音频幅度降低约一半，普通通话和接收音量不变。见 [0.7.79 更新说明](docs/RELEASE_0.7.79.md)。已有用户请选择“保留配置升级”。
+**当前版本：M5 与小智均为 0.7.80。** 支持 P-BH1JSS、M-BH1JSS、AI-BH1JSS 等证书呼号前缀，修复 USB 完整身份导入及登录时的呼号匹配；导入错误就近显示。见 [0.7.80 更新说明](docs/RELEASE_0.7.80.md)。已有用户请选择“保留配置升级”。
 
 | 在线刷写硬件选择 | 芯片与外设 | 固件包 |
 | --- | --- | --- |
-| M5GO / FIRE 类 | 16MB Flash ESP32，320×240，GPIO34 模拟麦克风 / GPIO25 DAC，灯条 | `fmo-m5-fire-v0.7.79.zip` |
-| 小智 Xingzhi Cube 1.54 TFT WiFi | ESP32-S3 R8N16，240×240，I2S 麦克风/扬声器，三键 | `fmo-xingzhi-cube-1.54tft-wifi-v0.7.79.zip` |
+| M5GO / FIRE 类 | 16MB Flash ESP32，320×240，GPIO34 模拟麦克风 / GPIO25 DAC，灯条 | `fmo-m5-fire-v0.7.80.zip` |
+| 小智 Xingzhi Cube 1.54 TFT WiFi | ESP32-S3 R8N16，240×240，I2S 麦克风/扬声器，三键 | `fmo-xingzhi-cube-1.54tft-wifi-v0.7.80.zip` |
 
 仅限以上确切板型；M5 Core2/CoreS3 和其他小智设备不能直接等同兼容。已有 FMO 用户选择保留配置升级；原厂小智首次安装前先做整机备份。
 

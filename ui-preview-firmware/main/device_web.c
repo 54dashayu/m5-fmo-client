@@ -154,7 +154,7 @@ static void identity_state(void){
   uint8_t current[32];bool hashed=mbedtls_sha256((const uint8_t*)bundle,strlen(bundle),current,0)==0;
   if(!hashed||!cached||memcmp(current,digest,32)||strcmp(cached_call,callsign)){
    cached=false;cJSON*j=cJSON_Parse(bundle);
-   const char *error=wire_validate_bundle(j,pk,callsign,0);
+   const char *error=wire_validate_owned_bundle(j,pk,callsign,0);
    if(!error&&hashed){
     cJSON*u=cJSON_GetObjectItemCaseSensitive(j,"userCert");
     begins=(int64_t)cJSON_GetObjectItemCaseSensitive(u,"iat")->valuedouble;
@@ -309,7 +309,7 @@ static bool beacon_hash(const uint8_t*p,size_t n,uint8_t out[32]){return mbedtls
 static bool tx_prepare(station_tx_packet_t*p,char reason[96]){
  bool ok=false;xSemaphoreTake(api_lock,portMAX_DELAY);device_view_t v;device_web_view(&v);
  const char*error=!tx_config.enabled?"广播已关闭":!v.online?"等待 Wi-Fi 连接":!station.has_location?"请先保存经纬度":station.frequency<=0?"请先保存通联频率":time(NULL)<1700000000?"等待网络校时":!bundle?"等待安装本机证书":tx_busy()?"通联或身份切换中，等待空闲":NULL;
- cJSON*b=NULL;if(!error){b=cJSON_Parse(bundle);error=wire_validate_bundle(b,pk,callsign,time(NULL));}
+ cJSON*b=NULL;if(!error){b=cJSON_Parse(bundle);error=wire_validate_owned_bundle(b,pk,callsign,time(NULL));}
  if(!error){ok=station_beacon(p->line,&station,cJSON_GetObjectItemCaseSensitive(b,"userCert"),sk,time(NULL),beacon_hash)>0;if(!ok)error="广播报文生成失败";}
  if(ok){snprintf(p->host,sizeof(p->host),"%s",tx_config.host);p->port=tx_config.port;p->passcode=tx_config.passcode;snprintf(p->login,sizeof(p->login),"%s",callsign);if(station.aprs_ssid)snprintf(p->login,sizeof(p->login),"%s-%u",callsign,station.aprs_ssid);}
  else {snprintf(reason,96,"%s",error?error:"广播暂不可用");}
@@ -381,7 +381,7 @@ static const char* save_migrated_identity(cJSON*b,const char*encoded){
  if(time(NULL)<1700000000){return "请等待设备联网校时后再迁移";}uint8_t seed[32],secret[64],pub[32];if(!wire_unb64(encoded,seed,32))return "迁移密钥格式错误";
  crypto_ed25519_key_pair(secret,pub,seed);crypto_wipe(secret,sizeof(secret));
  const char*root=js(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(b,"rootCert"),"subject"),"publicKey");
- const char*error=(!root||strcmp(root,"QJGn93YtVCiU6klgM_fynYJ5s228OoILw77HSTLTeyc"))?"迁移仅支持已固定的 BI4TES 根":wire_validate_bundle(b,pub,callsign,time(NULL));
+ const char*error=(!root||strcmp(root,"QJGn93YtVCiU6klgM_fynYJ5s228OoILw77HSTLTeyc"))?"迁移仅支持已固定的 BI4TES 根":wire_validate_owned_bundle(b,pub,callsign,time(NULL));
  // key_pair consumes seed; decode again only after cryptographic validation.
  if(error){return error;}char*raw=cJSON_PrintUnformatted(b);if(!raw)return "内存不足";
  if(strlen(raw)>6144){free(raw);return "证书包过大";}wire_unb64(encoded,seed,32);
@@ -389,7 +389,7 @@ static const char* save_migrated_identity(cJSON*b,const char*encoded){
  crypto_wipe(seed,sizeof(seed));free(raw);return e==ESP_OK?NULL:"迁移保存失败，当前身份未改变";
 }
 static const char* install_bundle(cJSON*b){
- const char*error=wire_validate_bundle(b,pk,callsign,time(NULL));if(error)return error;
+ const char*error=wire_validate_owned_bundle(b,pk,callsign,time(NULL));if(error)return error;
  cJSON*root=cJSON_GetObjectItemCaseSensitive(b,"rootCert");const char*root_error=NULL;int slot=root_slot(root,true,&root_error);if(!slot)return root_error?root_error:"根 CA 保存失败";
  char*raw=cJSON_PrintUnformatted(b);if(!raw)return "可用内存不足";
  if(slot>2){
@@ -449,7 +449,7 @@ static void enrollment_tick(void){
  }
  snprintf(enroll_states[selected],120,"%s",enrollment);crypto_wipe(job,sizeof(*job));free(job);free(reply);xSemaphoreGive(api_lock);
 }
-static esp_err_t rollback_page(request_t*r){if(!auth(r))return ESP_OK;if(identity_restart_pending)return fail(r,"已有身份切换，请等待设备重启");if(voice_busy())return fail(r,"通联中不能更换证书");cJSON*choice=body(r);const char*provider=js(choice,"provider");bool select_bi=provider&&!strcmp(provider,"bi4tes");bool select_bh=provider&&!strcmp(provider,"bh1jss");cJSON*pid=cJSON_GetObjectItemCaseSensitive(choice,"profileId");int custom=cJSON_IsNumber(pid)?pid->valueint:0;if(custom&&(custom<3||custom>10||pid->valuedouble!=custom||!profile_exists(custom))){cJSON_Delete(choice);return fail(r,"证书体系编号无效");}cJSON_Delete(choice);char custom_cert[16],custom_seed[16];snprintf(custom_cert,sizeof(custom_cert),"cert_p%d",custom-3);snprintf(custom_seed,sizeof(custom_seed),"seed_p%d",custom-3);size_t n=0;const char*backup=custom?custom_cert:select_bi?"cert_bi":"cert_bh";if(!custom&&!select_bi&&!select_bh&&nvs_get_str(nv,backup,NULL,&n)!=ESP_OK)backup="cert_backup";if(nvs_get_str(nv,backup,NULL,&n)==ESP_ERR_NVS_NOT_FOUND&&(custom||select_bi||select_bh)){int id=custom?custom:select_bi?2:1;const char*err=prepare_empty_profile(id);if(err)return fail(r,err);identity_restart_pending=true;if(xTaskCreate(identity_restart_task,"empty_switch",2048,NULL,4,NULL)!=pdPASS)return success(r,"体系已选择，请手动重启");return success(r,"体系已选择，即将重启；请在网页申请或领取设备证书");}if(n<2||n>6145)return fail(r,"没有可恢复的证书");char*s=malloc(n);if(!s)return fail(r,"可用内存不足");esp_err_t e=nvs_get_str(nv,backup,s,&n);cJSON*b=e==ESP_OK?cJSON_Parse(s):NULL;uint8_t target_seed[32],target_sk[64],target_pk[32];size_t seed_size=32;bool bank=custom||!strcmp(backup,"cert_bi")||!strcmp(backup,"cert_bh");const char*seed_key=custom?custom_seed:!strcmp(backup,"cert_bi")?"seed_bi":"seed_bh";esp_err_t seed_e=bank?nvs_get_blob(nv,seed_key,target_seed,&seed_size):ESP_ERR_NVS_NOT_FOUND;if(seed_e==ESP_OK&&seed_size==32){crypto_ed25519_key_pair(target_sk,target_pk,target_seed);crypto_wipe(target_sk,sizeof(target_sk));}else memcpy(target_pk,pk,32);const char*error=wire_validate_bundle(b,target_pk,callsign,time(NULL));cJSON_Delete(b);if(error){free(s);return fail(r,error);}if(bank){
+static esp_err_t rollback_page(request_t*r){if(!auth(r))return ESP_OK;if(identity_restart_pending)return fail(r,"已有身份切换，请等待设备重启");if(voice_busy())return fail(r,"通联中不能更换证书");cJSON*choice=body(r);const char*provider=js(choice,"provider");bool select_bi=provider&&!strcmp(provider,"bi4tes");bool select_bh=provider&&!strcmp(provider,"bh1jss");cJSON*pid=cJSON_GetObjectItemCaseSensitive(choice,"profileId");int custom=cJSON_IsNumber(pid)?pid->valueint:0;if(custom&&(custom<3||custom>10||pid->valuedouble!=custom||!profile_exists(custom))){cJSON_Delete(choice);return fail(r,"证书体系编号无效");}cJSON_Delete(choice);char custom_cert[16],custom_seed[16];snprintf(custom_cert,sizeof(custom_cert),"cert_p%d",custom-3);snprintf(custom_seed,sizeof(custom_seed),"seed_p%d",custom-3);size_t n=0;const char*backup=custom?custom_cert:select_bi?"cert_bi":"cert_bh";if(!custom&&!select_bi&&!select_bh&&nvs_get_str(nv,backup,NULL,&n)!=ESP_OK)backup="cert_backup";if(nvs_get_str(nv,backup,NULL,&n)==ESP_ERR_NVS_NOT_FOUND&&(custom||select_bi||select_bh)){int id=custom?custom:select_bi?2:1;const char*err=prepare_empty_profile(id);if(err)return fail(r,err);identity_restart_pending=true;if(xTaskCreate(identity_restart_task,"empty_switch",2048,NULL,4,NULL)!=pdPASS)return success(r,"体系已选择，请手动重启");return success(r,"体系已选择，即将重启；请在网页申请或领取设备证书");}if(n<2||n>6145)return fail(r,"没有可恢复的证书");char*s=malloc(n);if(!s)return fail(r,"可用内存不足");esp_err_t e=nvs_get_str(nv,backup,s,&n);cJSON*b=e==ESP_OK?cJSON_Parse(s):NULL;uint8_t target_seed[32],target_sk[64],target_pk[32];size_t seed_size=32;bool bank=custom||!strcmp(backup,"cert_bi")||!strcmp(backup,"cert_bh");const char*seed_key=custom?custom_seed:!strcmp(backup,"cert_bi")?"seed_bi":"seed_bh";esp_err_t seed_e=bank?nvs_get_blob(nv,seed_key,target_seed,&seed_size):ESP_ERR_NVS_NOT_FOUND;if(seed_e==ESP_OK&&seed_size==32){crypto_ed25519_key_pair(target_sk,target_pk,target_seed);crypto_wipe(target_sk,sizeof(target_sk));}else memcpy(target_pk,pk,32);const char*error=wire_validate_owned_bundle(b,target_pk,callsign,time(NULL));cJSON_Delete(b);if(error){free(s);return fail(r,error);}if(bank){
  // Retain original BH1JSS identity before selecting the imported Passport identity.
  if(bundle&&strstr(bundle,"5y6IrwX4_Ju5vgdgKHOVrxeseLqlpjIorugzCvcpE0c")){e=nvs_set_str(nv,"cert_bh",bundle);if(e==ESP_OK)e=save_profile_seed("seed_bh");}
  if(e==ESP_OK&&seed_e!=ESP_OK)e=save_profile_seed(seed_key);
@@ -810,7 +810,7 @@ static void mqtt_event(void*a,esp_event_base_t base,int32_t id,void*data){(void)
 }
 static char *mqtt_password(uint32_t*uid,const relay_t*target){
  if(!bundle)return NULL;
- cJSON*b=cJSON_Parse(bundle);if(wire_validate_bundle(b,pk,callsign,time(NULL))){cJSON_Delete(b);return NULL;}
+ cJSON*b=cJSON_Parse(bundle);if(wire_validate_owned_bundle(b,pk,callsign,time(NULL))){cJSON_Delete(b);return NULL;}
  cJSON*u=cJSON_GetObjectItemCaseSensitive(b,"userCert");
  uint8_t*scratch=malloc(4096);if(!scratch){cJSON_Delete(b);return NULL;}size_t n=wire_cert_tbs(u,scratch,4096);uint8_t ufp[32],sfp[32],sig[64];
  const char*server_fp=target->fingerprint;int64_t now=time(NULL);if(!n||mbedtls_sha256(scratch,n,ufp,0)!=0||!wire_unb64(server_fp,sfp,32)){free(scratch);cJSON_Delete(b);return NULL;}
@@ -818,18 +818,25 @@ static char *mqtt_password(uint32_t*uid,const relay_t*target){
  cJSON*payload=cJSON_CreateObject(),*pack=cJSON_CreateObject(),*proof=cJSON_CreateObject();cJSON_AddItemToObject(payload,"certPackage",pack);cJSON_AddItemToObject(pack,"intermediateCert",cJSON_DetachItemFromObjectCaseSensitive(b,"intermediateCert"));cJSON_AddItemToObject(pack,"userCert",cJSON_DetachItemFromObjectCaseSensitive(b,"userCert"));cJSON_Delete(b);b=NULL;cJSON_AddStringToObject(payload,"targetCallsign",target->call);cJSON_AddNumberToObject(payload,"targetUID",target->uid);cJSON_AddStringToObject(payload,"role","user");cJSON_AddStringToObject(payload,"targetUrl",target->host);cJSON_AddNumberToObject(payload,"targetPort",target->port);cJSON_AddStringToObject(payload,"serverFingerprint",server_fp);cJSON_AddNumberToObject(payload,"timestamp",now);cJSON_AddItemToObject(payload,"proof",proof);cJSON_AddStringToObject(proof,"signature",signature);
  *uid=(uint32_t)cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(u,"subject"),"uid")->valuedouble;char*json=cJSON_PrintBuffered(payload,256,false);cJSON_Delete(payload);cJSON_Delete(b);if(!json)return NULL;size_t len=strlen(json);char*out=malloc((len*8+5)/6+1);if(out)wire_b64((uint8_t*)json,len,out);crypto_wipe(json,len);free(json);return out;
 }
-static bool discovery_identity(const relay_t*t,char**password,char call[8],uint32_t*uid,char fingerprint[65],char root[44]){
+static bool certificate_login_call(char out[13]){
+ cJSON *b=bundle?cJSON_Parse(bundle):NULL;
+ const char *full=js(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(b,"userCert"),"subject"),"callsign");
+ bool ok=full&&wire_owner_callsign(full)&&strlen(full)<13;
+ if(ok)snprintf(out,13,"%s",full);
+ cJSON_Delete(b);return ok;
+}
+static bool discovery_identity(const relay_t*t,char**password,char call[13],uint32_t*uid,char fingerprint[65],char root[44]){
  bool held=xSemaphoreGetMutexHolder(api_lock)==xTaskGetCurrentTaskHandle();if(!held)xSemaphoreTake(api_lock,portMAX_DELAY);
  bool ok=bundle&&certificate_valid&&!identity_restart_pending&&(xEventGroupGetBits(events)&1)&&time(NULL)>1700000000;
  if(ok&&root){cJSON*b=cJSON_Parse(bundle);const char*k=js(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(b,"rootCert"),"subject"),"publicKey");ok=k&&strlen(k)==43;if(ok)snprintf(root,44,"%s",k);cJSON_Delete(b);}
- if(ok){unsigned char hash[32];mbedtls_sha256((const unsigned char*)bundle,strlen(bundle),hash,0);for(int i=0;i<32;i++)snprintf(fingerprint+i*2,3,"%02x",hash[i]);snprintf(call,8,"%s",callsign);*uid=0;if(t&&password){*password=mqtt_password(uid,t);ok=*password!=NULL&&*uid!=t->uid;}}
+ if(ok){unsigned char hash[32];mbedtls_sha256((const unsigned char*)bundle,strlen(bundle),hash,0);for(int i=0;i<32;i++)snprintf(fingerprint+i*2,3,"%02x",hash[i]);ok=certificate_login_call(call);*uid=0;if(ok&&t&&password){*password=mqtt_password(uid,t);ok=*password!=NULL&&*uid!=t->uid;}}
  if(!held){xSemaphoreGive(api_lock);}
  return ok;
 }
 static void mqtt_worker(void*a){(void)a;esp_mqtt_client_handle_t client=NULL;int64_t next=0;char*active_bundle=NULL;uint32_t active_revision=0;unsigned attempts=0;
  while(1){vTaskDelay(pdMS_TO_TICKS(1000));device_view_t v;device_web_view(&v);if(v.mqtt_online)attempts=0;xSemaphoreTake(api_lock,portMAX_DELAY);bool valid=bundle&&!identity_restart_pending&&!auto_connection_blocked&&time(NULL)>1700000000;if(valid){identity_state();valid=certificate_valid;}relay_t target;uint32_t revision;relays_current(&target,&revision);bool changed=active_bundle&&(!bundle||strcmp(active_bundle,bundle)||revision!=active_revision);
  if(changed){next=0;attempts=0;}if(client&&(!v.online||!valid||changed||(atomic_load(&mqtt_phase)==LINK_FAILED&&esp_timer_get_time()>next))){ESP_LOGW(TAG,"MQTT recycle wifi=%d valid=%d changed=%d phase=%d",v.online,valid,changed,atomic_load(&mqtt_phase));voice_connected(false);xSemaphoreTake(mqtt_lock,portMAX_DELAY);active_mqtt=NULL;esp_mqtt_client_stop(client);esp_mqtt_client_destroy(client);client=NULL;xSemaphoreGive(mqtt_lock);free(active_bundle);active_bundle=NULL;relay_msg("等待连接测试台",false);}
- if(!client){if(!v.online)relay_msg("等待 Wi-Fi 连接",false);else if(!bundle)relay_msg("等待导入设备证书",false);else if(time(NULL)<1700000000)relay_msg("等待网络校时",false);else if(!valid)relay_msg("证书无效，无法接入",false);else if(esp_timer_get_time()>next){uint32_t uid=0;char*password=mqtt_password(&uid,&target);if(password&&uid==target.uid){crypto_wipe(password,strlen(password));free(password);password=NULL;relay_msg("设备与服务器 UID 冲突",false);}if(password){char id[48],uri[100];snprintf(uri,sizeof(uri),"mqtt://%s:%d",target.host,target.port);snprintf(id,sizeof(id),"M5-%lu",(unsigned long)uid);esp_mqtt_client_config_t cfg={.broker.address.uri=uri,.credentials.username=callsign,.credentials.client_id=id,.credentials.authentication.password=password,.network.disable_auto_reconnect=true,.session.keepalive=30,.buffer.size=FMO_MQTT_RX_BYTES,.buffer.out_size=4096,.outbox.limit=1600,.task.stack_size=8192};client=esp_mqtt_client_init(&cfg);crypto_wipe(password,strlen(password));free(password);if(client){active_revision=revision;voice_identity(uid,callsign,target.uid);char display[13];station_display_call(display,callsign,atomic_load(&station_prefix));voice_display_call(display);xSemaphoreTake(mqtt_lock,portMAX_DELAY);active_mqtt=client;xSemaphoreGive(mqtt_lock);active_bundle=strdup(bundle);esp_mqtt_client_register_event(client,ESP_EVENT_ANY_ID,mqtt_event,NULL);relay_msg("正在认证并连接测试台",false);atomic_store(&mqtt_phase,LINK_CONNECTING);mqtt_target=target;if(esp_mqtt_client_start(client)!=ESP_OK){atomic_store(&mqtt_phase,LINK_FAILED);xSemaphoreTake(mqtt_lock,portMAX_DELAY);active_mqtt=NULL;esp_mqtt_client_destroy(client);client=NULL;xSemaphoreGive(mqtt_lock);free(active_bundle);active_bundle=NULL;}}}next=esp_timer_get_time()+(attempts==0?20000000:attempts==1?40000000:60000000);if(attempts<3)attempts++;}}
+ if(!client){if(!v.online)relay_msg("等待 Wi-Fi 连接",false);else if(!bundle)relay_msg("等待导入设备证书",false);else if(time(NULL)<1700000000)relay_msg("等待网络校时",false);else if(!valid)relay_msg("证书无效，无法接入",false);else if(esp_timer_get_time()>next){uint32_t uid=0;char*password=mqtt_password(&uid,&target);if(password&&uid==target.uid){crypto_wipe(password,strlen(password));free(password);password=NULL;relay_msg("设备与服务器 UID 冲突",false);}char login_call[13];if(password&&!certificate_login_call(login_call)){crypto_wipe(password,strlen(password));free(password);password=NULL;}if(password){char id[48],uri[100];snprintf(uri,sizeof(uri),"mqtt://%s:%d",target.host,target.port);snprintf(id,sizeof(id),"M5-%lu",(unsigned long)uid);esp_mqtt_client_config_t cfg={.broker.address.uri=uri,.credentials.username=login_call,.credentials.client_id=id,.credentials.authentication.password=password,.network.disable_auto_reconnect=true,.session.keepalive=30,.buffer.size=FMO_MQTT_RX_BYTES,.buffer.out_size=4096,.outbox.limit=1600,.task.stack_size=8192};client=esp_mqtt_client_init(&cfg);crypto_wipe(password,strlen(password));free(password);if(client){active_revision=revision;voice_identity(uid,callsign,target.uid);char display[13];station_display_call(display,callsign,atomic_load(&station_prefix));voice_display_call(display);xSemaphoreTake(mqtt_lock,portMAX_DELAY);active_mqtt=client;xSemaphoreGive(mqtt_lock);active_bundle=strdup(bundle);esp_mqtt_client_register_event(client,ESP_EVENT_ANY_ID,mqtt_event,NULL);relay_msg("正在认证并连接测试台",false);atomic_store(&mqtt_phase,LINK_CONNECTING);mqtt_target=target;if(esp_mqtt_client_start(client)!=ESP_OK){atomic_store(&mqtt_phase,LINK_FAILED);xSemaphoreTake(mqtt_lock,portMAX_DELAY);active_mqtt=NULL;esp_mqtt_client_destroy(client);client=NULL;xSemaphoreGive(mqtt_lock);free(active_bundle);active_bundle=NULL;}}}next=esp_timer_get_time()+(attempts==0?20000000:attempts==1?40000000:60000000);if(attempts<3)attempts++;}}
  xSemaphoreGive(api_lock);}
 }
 static esp_err_t apply_profile_switch(void){
@@ -844,7 +851,7 @@ static esp_err_t apply_profile_switch(void){
  if(e==ESP_OK)e=nvs_commit(nv);
  if(e==ESP_OK){e=nvs_erase_key(nv,"cert");if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;}
  if(e==ESP_OK)e=nvs_commit(nv);
- size=32;if(e==ESP_OK)e=nvs_get_blob(nv,seed_key,seed,&size);if(e==ESP_OK)e=nvs_set_blob(nv,"seed",seed,32);crypto_wipe(seed,32);if(e==ESP_OK)e=nvs_set_str(nv,"callsign",call);if(e==ESP_OK)e=nvs_set_str(nv,"cert",raw);if(e==ESP_OK)e=nvs_set_u8(nv,"relay_notice",1);if(e==ESP_OK){e=nvs_erase_key(nv,"enroll_req");if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;}if(e==ESP_OK)e=nvs_commit(nv);if(e==ESP_OK)e=nvs_erase_key(nv,"profile_next");if(e==ESP_OK)e=nvs_commit(nv);cJSON_Delete(b);free(raw);return e;
+ size=32;if(e==ESP_OK)e=nvs_get_blob(nv,seed_key,seed,&size);if(e==ESP_OK)e=nvs_set_blob(nv,"seed",seed,32);crypto_wipe(seed,32);if(e==ESP_OK)e=nvs_set_str(nv,"callsign",wire_owner_callsign(call));if(e==ESP_OK)e=nvs_set_str(nv,"cert",raw);if(e==ESP_OK)e=nvs_set_u8(nv,"relay_notice",1);if(e==ESP_OK){e=nvs_erase_key(nv,"enroll_req");if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;}if(e==ESP_OK)e=nvs_commit(nv);if(e==ESP_OK)e=nvs_erase_key(nv,"profile_next");if(e==ESP_OK)e=nvs_commit(nv);cJSON_Delete(b);free(raw);return e;
 }
 esp_err_t device_web_start(void){
 

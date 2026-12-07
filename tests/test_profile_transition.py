@@ -3,9 +3,10 @@ import json,os,subprocess,tempfile,time,sys
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'tools'))
-from fmo_identity import ephemeral_test_chain
+from fmo_identity import ephemeral_test_chain, sign_cert
 from cryptography.hazmat.primitives import serialization
 r,i,u,ik,dk=ephemeral_test_chain(int(time.time()))
+u=sign_cert({**u,'subject':{**u['subject'],'callsign':sys.argv[1] if len(sys.argv)>1 else 'BH1JSS'}},ik)
 raw=json.dumps(dict(rootCert=r,intermediateCert=i,userCert=u))
 seed=dk.private_bytes(serialization.Encoding.Raw,serialization.PrivateFormat.Raw,serialization.NoEncryption())
 source=(root/'ui-preview-firmware/main/device_web.c').read_text();start=source.index('static esp_err_t apply_profile_switch(void)');end=source.index('esp_err_t device_web_start',start);function=source[start:end]

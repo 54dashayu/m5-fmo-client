@@ -26,6 +26,23 @@ with tempfile.TemporaryDirectory() as td:
  check_root(i,False);check_root(json.dumps(r).replace('"type": "rootCA"','"type": "rootCA", "type": "rootCA"'),False)
  print('PASS standalone root import validates signature, format, time and duplicates')
  check('valid chain',good);check('wrong device',good,False,key=bytes(32));check('wrong callsign',good,False,call=b'BI4TES');check('expired',good,False,clock=now+4000);check('not yet valid',good,False,clock=now-100);check('clock pending permits storage',good,clock=0)
+ lib.wire_validate_owned_bundle.argtypes=lib.wire_validate_bundle.argtypes
+ lib.wire_validate_owned_bundle.restype=C.c_char_p
+ lib.wire_owner_callsign.argtypes=[C.c_char_p];lib.wire_owner_callsign.restype=C.c_char_p
+ for full in ('P-BH1JSS','M-BH1JSS','AI-BH1JSS'):
+  pref=copy.deepcopy(good);pref['userCert']=sign_cert({**u,'subject':{**u['subject'],'callsign':full}},ik)
+  check('signed prefixed identity '+full,pref,call=full.encode())
+  check('exact validator does not strip prefix '+full,pref,False)
+  obj=lib.cJSON_Parse(json.dumps(pref).encode())
+  assert lib.wire_validate_owned_bundle(obj,pk,b'BH1JSS',now) is None
+  assert lib.wire_validate_owned_bundle(obj,pk,b'BI4TES',now) is not None
+  assert lib.wire_validate_owned_bundle(obj,bytes(32),b'BH1JSS',now) is not None
+  lib.cJSON_Delete(obj)
+  pref['userCert']['subject']['callsign']='BH1JSS'
+  check('stripping signed prefix fails signature',pref,False)
+ for bad_call in ('P-','P-P-BH1JSS','p-BH1JSS','LONG-BH1JSS','P-BH1JSS-1','P-BH1JSST','P/ BH1JSS'):
+  assert lib.wire_owner_callsign(bad_call.encode()) is None
+ print('PASS operator binding, prefix grammar, signed identity preservation')
  for name,path,value in [('tamper signature',['userCert','signature'],'A'*86),('issuer mismatch',['userCert','issuerSn'],5),('path length',['rootCert','extensions','pathLen'],0),('no CN',['intermediateCert','extensions','issuingCountries'],['US']),('fractional uid',['userCert','subject','uid'],1.5),('duplicate uid',['userCert','subject','uid'],1791)]:
   b=copy.deepcopy(good);target=b
   for p in path[:-1]:target=target[p]
