@@ -8,6 +8,7 @@ for(const module of [{default:realHash},{md5:realHash}]) assert.equal(resolveMd5
 for(const module of [{},{default:()=>''}]) assert.throws(()=>resolveMd5(module),/校验组件加载失败/);
 import {BOARDS,LAYOUTS,partitionPlan,validateManifest,validPartitions,selectedParts} from '../web-flasher/board-policy.mjs';
 const source=fs.readFileSync(new URL('../web-flasher/app.js',import.meta.url),'utf8')
+ .replace(/\r\n?/g,'\n')
  .replace(/^import .*;\n/gm,'')
  .replace(/let flashToolsPromise=null;\nconst loadFlashTools=[\s\S]*?\n\}\)\);\n/,'const loadFlashTools=async()=>({ESPLoader,Transport,md5});\n');
 function table(id,legacy=false){const rows=legacy?LAYOUTS[id].slice(0,-1):LAYOUTS[id],buf=new Uint8Array(4096).fill(255),v=new DataView(buf.buffer);rows.forEach(([type,sub,off,size],i)=>{let p=i*32;v.setUint16(p,0x50aa,true);v.setUint8(p+2,type);v.setUint8(p+3,sub);v.setUint32(p+4,off,true);v.setUint32(p+8,size,true);v.setUint32(p+28,0,true)});return buf;}
