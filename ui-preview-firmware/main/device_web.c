@@ -13,7 +13,8 @@
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #endif
-extern unsigned ui_backlight_percent,ui_idle_seconds,ui_pressed_mask,ui_call_rgb,ui_call_opacity;
+extern volatile unsigned ui_backlight_percent,ui_idle_seconds,ui_pressed_mask;
+extern unsigned ui_call_rgb,ui_call_opacity;
 extern unsigned ui_key_layout;extern bool ui_screen_sleeping;extern bool ui_flashing_enabled;
 #include "driver/ledc.h"
 #include <stdatomic.h>

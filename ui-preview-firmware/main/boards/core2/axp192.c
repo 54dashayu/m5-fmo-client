@@ -36,10 +36,12 @@ void axp192_set_speaker(bool enabled)
     uint8_t state = 0;
     if (axp192_read(0x94, &state, 1) == ESP_OK)
         axp192_write(0x94, (uint8_t)(enabled ? (state | 0x04) : (state & ~0x04)));
-    uint8_t m2 = 0, s2 = 0;
-    axp192_read(0x92, &m2, 1);
-    axp192_read(0x94, &s2, 1);
-    ESP_LOGD("axp192", "speaker %s: 0x92=%02x 0x94=%02x", enabled ? "on" : "off", m2, s2);
+    if (esp_log_level_get("axp192") >= ESP_LOG_DEBUG) {
+        uint8_t m2 = 0, s2 = 0;
+        axp192_read(0x92, &m2, 1);
+        axp192_read(0x94, &s2, 1);
+        ESP_LOGD("axp192", "speaker %s: 0x92=%02x 0x94=%02x", enabled ? "on" : "off", m2, s2);
+    }
 }
 
 void axp192_set_lcd_reset(bool high)

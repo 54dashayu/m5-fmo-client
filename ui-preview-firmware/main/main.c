@@ -83,7 +83,7 @@ static void load_settings(void){
 }
 
 static display_idle_t display_idle;
-unsigned ui_backlight_percent=100,ui_idle_seconds,ui_pressed_mask;
+volatile unsigned ui_backlight_percent=100,ui_idle_seconds,ui_pressed_mask;
 unsigned ui_key_events;int ui_last_key=-1,ui_last_action=-1;
 enum {HOME,MENU,RELAYS,VOLUME,IDENTITY,WEB,MIC,DISCOVER,CA_LIST,CA_CONFIRM,SETTINGS,KEY_LAYOUT,MEDIA,SSTV,GALLERY,RESOURCES,SSTV_TX_CONFIRM,SSTV_TX_PAGE};
 static int page=HOME,selection=0;
