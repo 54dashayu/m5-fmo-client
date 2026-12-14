@@ -38,6 +38,7 @@ class DeviceKind(HTMLParser):
 
 src = (root / 'ui-preview-firmware/main/web.html').read_text()
 cmake = (root / 'ui-preview-firmware/main/CMakeLists.txt').read_text()
+device_web = (root / 'ui-preview-firmware/main/device_web.c').read_text()
 
 for s3, expected in [(True, '其他 ESP32'), (False, 'M5')]:
     page = render_management_page(src, s3).decode()
@@ -58,6 +59,8 @@ assert '<select id="deviceKind"' not in src
 # The chosen value must reach both the evidence upload and the signed request
 assert "deviceKind:$('deviceKind').value" in src
 assert "device:$('deviceKind').value.trim()" in src
+assert 'cJSON_AddStringToObject(out,"device",device_kind[0]?device_kind:FMO_ENROLL_DEVICE)' in device_web
+assert 'js(j,"device")' in device_web
 assert "upload.status===429" in src
 
 print('PASS enrollment device type: editable, accepted default per board, carried to evidence and signed request')

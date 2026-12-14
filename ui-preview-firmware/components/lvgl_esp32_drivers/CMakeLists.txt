@@ -87,7 +87,8 @@ endif()
 idf_component_register(SRCS ${SOURCES}
                        INCLUDE_DIRS ${LVGL_INCLUDE_DIRS}
                        REQUIRES driver
-                       REQUIRES lvgl)
+                       REQUIRES lvgl
+                       REQUIRES fmo_board)
 
 target_compile_definitions(${COMPONENT_LIB} PUBLIC "-DLV_LVGL_H_INCLUDE_SIMPLE")
 
