@@ -89,7 +89,7 @@ static unsigned sstv_lines,sstv_generation;
 static bool sstv_redraw_pending;
 static uint32_t sstv_saved;
 static char image_notice[112];
-static bool sstv_start_failed;
+static bool sstv_start_failed,sstv_save_deferred;
 static uint32_t sstv_last_saved;
 #ifdef CONFIG_FMO_BOARD_XINGZHI
 /* Publish the result only after the worker has finished touching the RX image. */
@@ -488,7 +488,7 @@ static void go(int next){if(page==SSTV
 #ifdef FMO_SSTV_STREAMING
  if(page==GALLERY&&next!=GALLERY)sstv_workspace_release(SSTV_WORKSPACE_GALLERY);
 #endif
- voice_ptt(false);voice_mic_test(false);page=next;
+ voice_ptt(false);voice_mic_test(false);page=next;sstv_save_deferred=false;
  if(next==SSTV){
 #ifdef FMO_FULL_SSTV
  relay_t rx_relay={0};char context[128]="";relays_current(&rx_relay,NULL);if(rx_relay.uid)snprintf(context,sizeof(context),"%s / %lu",rx_relay.name[0]?rx_relay.name:rx_relay.call,(unsigned long)rx_relay.uid);sstv_rx_relay(context);
@@ -506,6 +506,33 @@ static void go(int next){if(page==SSTV
  else if(!atomic_load(&gallery_work)){gallery_preview_ready=false;}
 #endif
  device_management_ap(next==WEB);selection=0;buttons_block(&keys);if(next==RELAYS)selection=relays_current(NULL,NULL);if(next==CA_CONFIRM)ca_submitted=false;if(next==KEY_LAYOUT)selection=ui_key_layout;if(next==MIC)voice_mic_test(true);if(next==IDENTITY||next==CA_LIST)load_ca_profiles();if(next==DISCOVER){discovered_count=discovery_list(discovered_ui,&discovered_revision);discovery_refresh();discovery_notice[0]=0;}}
+static void request_image_save(void){
+   sstv_save_deferred=false;
+   if(sstv_status!=SSTV_COMPLETE&&(sstv_status!=SSTV_INTERRUPTED||sstv_lines<2))snprintf(image_notice,sizeof(image_notice),"尚无可保存的图像");
+   else if(voice_busy()){
+    // A complete decoder is frozen until go() starts another session.
+    sstv_save_deferred=sstv_status==SSTV_COMPLETE;
+    snprintf(image_notice,sizeof(image_notice),"%s",sstv_save_deferred?"等待通联结束后自动保存":"通联中，请稍后保存");
+   }
+#ifdef CONFIG_FMO_BOARD_XINGZHI
+   else sstv_save_begin();
+#else
+   else if(sstv_status==SSTV_INTERRUPTED?sstv_rx_save_partial(&sstv_saved):sstv_rx_save(&sstv_saved)){
+#ifdef FMO_FULL_SSTV
+    /* A saved image stays successful even if re-arming is temporarily busy. */
+    uint32_t saved_id=sstv_saved;go(SSTV);sstv_last_saved=saved_id;
+#else
+    snprintf(image_notice,sizeof(image_notice),"已保存 #%lu",(unsigned long)sstv_saved);
+#endif
+   }
+   else snprintf(image_notice,sizeof(image_notice),"%s",sstv_store_error()?sstv_store_error():sstv_store_save_error());
+#endif
+}
+static void poll_save(void){
+ if(!sstv_save_deferred)return;
+ if(page!=SSTV||sstv_status!=SSTV_COMPLETE||sstv_saved){sstv_save_deferred=false;return;}
+ if(!voice_busy())request_image_save();
+}
 static void key(int k,key_action_t action,void*ctx){(void)ctx;ui_key_events++;ui_last_key=k;ui_last_action=action;ESP_LOGI("buttons","key=%d action=%d",k,action);
  if(action==KEY_PTT_STOP||action==KEY_CANCEL){voice_ptt(false);return;}
  #ifdef FMO_SSTV_STREAMING
@@ -524,21 +551,7 @@ static void key(int k,key_action_t action,void*ctx){(void)ctx;ui_key_events++;ui
   if(k==0){go(MEDIA);return;}
   if(k==2&&sstv_status!=SSTV_RECEIVING){go(SSTV);return;}
   if(k==1&&!sstv_saved){
-   if(sstv_status!=SSTV_COMPLETE&&(sstv_status!=SSTV_INTERRUPTED||sstv_lines<2))snprintf(image_notice,sizeof(image_notice),"尚无可保存的图像");
-   else if(voice_busy())snprintf(image_notice,sizeof(image_notice),"通联中，请稍后保存");
-#ifdef CONFIG_FMO_BOARD_XINGZHI
-   else sstv_save_begin();
-#else
-   else if(sstv_status==SSTV_INTERRUPTED?sstv_rx_save_partial(&sstv_saved):sstv_rx_save(&sstv_saved)){
-#ifdef FMO_FULL_SSTV
-    /* A saved image stays successful even if re-arming is temporarily busy. */
-    uint32_t saved_id=sstv_saved;go(SSTV);sstv_last_saved=saved_id;
-#else
-    snprintf(image_notice,sizeof(image_notice),"已保存 #%lu",(unsigned long)sstv_saved);
-#endif
-   }
-   else snprintf(image_notice,sizeof(image_notice),"%s",sstv_store_error()?sstv_store_error():sstv_store_save_error());
-#endif
+   request_image_save();
   }return;
  }
  if(page==SSTV_TX_CONFIRM){if(gallery_revision!=sstv_store_revision()){go(GALLERY);return;}if(k==1){go(SSTV_TX_PAGE);tx_launch_failed=!voice_sstv_start(tx_image_id);}else go(GALLERY);return;}
@@ -576,6 +589,7 @@ static void refresh_sstv_tx(void){
 
 }
 static void refresh(void){
+ poll_save();
 #ifdef CONFIG_FMO_BOARD_XINGZHI
  if(page==SSTV&&atomic_load(&sstv_save_work)==2){
   atomic_store(&sstv_save_work,0);buttons_block(&keys);
@@ -653,6 +667,7 @@ static void refresh(void){
   if(sstv_start_failed&&sstv_last_saved)lv_label_set_text_fmt(lines[0],"已保存 #%lu；%s",(unsigned long)sstv_last_saved,sstv_rx_start_error());
   else if(sstv_start_failed)lv_label_set_text(lines[0],sstv_rx_start_error());
   else if(sstv_last_saved)lv_label_set_text_fmt(lines[0],"已保存 #%lu，等待信号",(unsigned long)sstv_last_saved);
+  else if(sstv_save_deferred)lv_label_set_text(lines[0],"等待通联结束后自动保存");
   else if(image_notice[0])lv_label_set_text(lines[0],image_notice);
 #ifdef FMO_FULL_SSTV
   else if(sstv_status==SSTV_RECEIVING)lv_label_set_text_fmt(lines[0],"接收中 %u/240",sstv_lines);
