@@ -53,7 +53,7 @@ class Link:
    raise
 
 def render_management_page(template, s3=False):
- values={'FMO_WEB_TITLE':'ESP32/小智设备管理' if s3 else '机婶婶 · M5 设备管理','FMO_WEB_DEVICE':'小智' if s3 else 'M5','FMO_WEB_KIND':'其他 ESP32' if s3 else 'M5','FMO_WEB_MODEL':'ESP32-S3 · 小智' if s3 else 'M5GO','FMO_WEB_PREFIX':'E.' if s3 else 'M.'}
+ values={'FMO_WEB_TITLE':'ESP32/小智设备管理' if s3 else '机婶婶 · M5 设备管理','FMO_WEB_DEVICE':'小智' if s3 else 'M5','FMO_WEB_KIND':'其他 ESP32' if s3 else 'M5','FMO_WEB_ENROLL_KIND':'其他 ESP32' if s3 else 'M5','FMO_WEB_MODEL':'ESP32-S3 · 小智' if s3 else 'M5GO','FMO_WEB_PREFIX':'E.' if s3 else 'M.'}
  for key,value in values.items():template=template.replace('@'+key+'@',value)
  return template.encode()
 
