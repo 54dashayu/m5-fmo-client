@@ -10,6 +10,11 @@
 #ifdef CONFIG_FMO_BOARD_XINGZHI
 #include "driver/rtc_io.h"
 #endif
+#ifdef CONFIG_FMO_BOARD_CORE2AWS
+#include "boards/core2/core2.h"
+#include "boards/core2/axp192.h"
+#include "panel_variant.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
@@ -78,7 +83,7 @@ static void load_settings(void){
 }
 
 static display_idle_t display_idle;
-unsigned ui_backlight_percent=100,ui_idle_seconds,ui_pressed_mask;
+volatile unsigned ui_backlight_percent=100,ui_idle_seconds,ui_pressed_mask;
 unsigned ui_key_events;int ui_last_key=-1,ui_last_action=-1;
 enum {HOME,MENU,RELAYS,VOLUME,IDENTITY,WEB,MIC,DISCOVER,CA_LIST,CA_CONFIRM,SETTINGS,KEY_LAYOUT,MEDIA,SSTV,GALLERY,RESOURCES,SSTV_TX_CONFIRM,SSTV_TX_PAGE};
 static int page=HOME,selection=0;
@@ -790,22 +795,38 @@ static void create_ui(void){
  footer=label("正在启动",12,220,&status_font,0x70d5ae);lv_label_set_long_mode(footer,LV_LABEL_LONG_SCROLL_CIRCULAR);lv_label_set_long_mode(brand,LV_LABEL_LONG_DOT);
  build_home();
 }
+static uint8_t read_key_mask(void){
+#ifdef CONFIG_FMO_BOARD_CORE2AWS
+ return core2_touch_mask();
+#else
+ int pins[3]={FMO_KEY_A,FMO_KEY_B,FMO_KEY_C};uint8_t mask=0;for(int i=0;i<3;i++)if(!gpio_get_level(pins[i]))mask|=1<<i;return mask;
+#endif
+}
 void app_main(void){
  #ifdef CONFIG_FMO_BOARD_XINGZHI
  // Power hold from the reference board. Do not use M5 I2C on GPIO21.
  ESP_ERROR_CHECK(rtc_gpio_hold_dis(FMO_POWER_HOLD));ESP_ERROR_CHECK(rtc_gpio_deinit(FMO_POWER_HOLD));
  gpio_config_t power={.pin_bit_mask=1ULL<<FMO_POWER_HOLD,.mode=GPIO_MODE_OUTPUT};ESP_ERROR_CHECK(gpio_config(&power));ESP_ERROR_CHECK(gpio_set_level(FMO_POWER_HOLD,1));
 #endif
+#ifdef CONFIG_FMO_BOARD_CORE2AWS
+ core2_power_init();
+#else
  gpio_config_t cfg={.pin_bit_mask=(1ULL<<FMO_KEY_A)|(1ULL<<FMO_KEY_B)|(1ULL<<FMO_KEY_C),.mode=GPIO_MODE_INPUT
 #ifdef CONFIG_FMO_BOARD_XINGZHI
  ,.pull_up_en=GPIO_PULLUP_ENABLE
 #endif
  };ESP_ERROR_CHECK(gpio_config(&cfg));
+#endif
  side_leds_init();battery_init();
 
 #ifndef CONFIG_FMO_BOARD_XINGZHI
  gpio_set_level(4,1);gpio_set_direction(4,GPIO_MODE_OUTPUT);
+#ifndef CONFIG_FMO_BOARD_CORE2AWS
  gpio_set_level(14,1);gpio_set_direction(14,GPIO_MODE_OUTPUT);
+#endif
+#endif
+#ifdef CONFIG_FMO_BOARD_CORE2AWS
+ fmo_panel_detect();
 #endif
  lv_init();verify_fonts();lv_port_disp_set_rotation(0);lv_port_disp_init();
  create_ui();
@@ -817,13 +838,20 @@ void app_main(void){
  esp_err_t result=device_web_start();
  if(result!=ESP_OK){lv_label_set_text(title,"USB 后台启动失败");ESP_LOGE("main","init: %s",esp_err_to_name(result));}
  if(result==ESP_OK){load_settings();lv_disp_set_rotation(NULL,(lv_disp_rot_t)rotation);create_ui();}
- int pins[3]={FMO_KEY_A,FMO_KEY_B,FMO_KEY_C};uint8_t initial=0;for(int i=0;i<3;i++)if(!gpio_get_level(pins[i]))initial|=1<<i;buttons_init(&keys,key_layout_mask(ui_key_layout,initial),key,NULL);buttons_set_momentary(&keys,!ptt_latch);int64_t updated=0,led_updated=0;
+ uint8_t initial=read_key_mask();buttons_init(&keys,key_layout_mask(ui_key_layout,initial),key,NULL);buttons_set_momentary(&keys,!ptt_latch);int64_t updated=0,led_updated=0;
  while(1){
  if(sstv_sd_pause_display()){vTaskDelay(pdMS_TO_TICKS(10));continue;}
 #ifdef CONFIG_FMO_BOARD_XINGZHI
  unsigned loop_now=(unsigned)(esp_timer_get_time()/1000),last_loop=atomic_load(&ui_loop_ms);if(last_loop)ui_max(&ui_loop_max_ms,loop_now-last_loop);atomic_store(&ui_loop_ms,loop_now);
 #endif
- ui_mark(1);resource_metrics_sample();int64_t now=esp_timer_get_time();uint8_t pressed=0;for(int i=0;i<3;i++)if(!gpio_get_level(pins[i]))pressed|=1<<i;if(result==ESP_OK){if(now-led_updated>=25000){voice_view_t led_voice;voice_view(&led_voice);side_leds_update(FMO_HAS_SIDE_LEDS&&breathing&&led_voice.tx,FMO_HAS_SIDE_LEDS&&breathing&&led_voice.rx,now/1000);unsigned brightness=display_idle_screen_step(&display_idle,&screen_sleep,now/1000,led_voice.tx||led_voice.rx,pressed);ui_screen_sleeping=screen_sleep.sleeping;ui_idle_seconds=(now/1000-display_idle.last_activity)/1000;ui_pressed_mask=pressed;if(brightness!=ui_backlight_percent){disp_driver_set_brightness(brightness);ui_backlight_percent=brightness;}led_updated=now;}uint8_t usable=screen_sleep.sleeping||screen_sleep.consume?0:pressed;buttons_step(&keys,page==KEY_LAYOUT?usable:key_layout_mask(ui_key_layout,usable),now/1000,page==HOME);if(now-updated>150000){
+ ui_mark(1);resource_metrics_sample();int64_t now=esp_timer_get_time();uint8_t pressed=read_key_mask();if(result==ESP_OK){if(now-led_updated>=25000){voice_view_t led_voice;voice_view(&led_voice);side_leds_update(FMO_HAS_SIDE_LEDS&&breathing&&led_voice.tx,FMO_HAS_SIDE_LEDS&&breathing&&led_voice.rx,now/1000);unsigned brightness=display_idle_screen_step(&display_idle,&screen_sleep,now/1000,led_voice.tx||led_voice.rx,pressed);ui_screen_sleeping=screen_sleep.sleeping;ui_idle_seconds=(now/1000-display_idle.last_activity)/1000;ui_pressed_mask=pressed;if(brightness!=ui_backlight_percent){
+#ifdef CONFIG_FMO_BOARD_CORE2AWS
+ axp192_set_backlight((int)brightness);
+#else
+ disp_driver_set_brightness(brightness);
+#endif
+ ui_backlight_percent=brightness;
+}led_updated=now;}uint8_t usable=screen_sleep.sleeping||screen_sleep.consume?0:pressed;buttons_step(&keys,page==KEY_LAYOUT?usable:key_layout_mask(ui_key_layout,usable),now/1000,page==HOME);if(now-updated>150000){
 #ifdef CONFIG_FMO_BOARD_XINGZHI
  int64_t refresh_start=esp_timer_get_time();
 #endif

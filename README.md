@@ -1,15 +1,16 @@
-# FMO Client · M5 与小智独立通联终端
+# FMO Client · M5、Core2 for AWS 与小智独立通联终端
 
-让 M5 FIRE 类和 Xingzhi Cube 小智硬件通过 Wi-Fi 独立接入 FMO 中继，使用内置麦克风与扬声器通联。共用源码、分别构建两种板型固件，不能交叉刷写。
+让 M5 FIRE 类、Core2 for AWS 和 Xingzhi Cube 小智硬件通过 Wi-Fi 独立接入 FMO 中继，使用内置麦克风与扬声器通联。共用源码、分别构建三种板型固件，不能交叉刷写。
 
 **当前版本：M5 与小智均为 0.7.81。** 收图完成后，若通联仍在进行，按一次保存即可。设备会等通联结束后自动保存，重复按键不会重复写入。见 [0.7.81 更新说明](docs/RELEASE_0.7.81.md)。已有用户请选择“保留配置升级”。
 
 | 在线刷写硬件选择 | 芯片与外设 | 固件包 |
 | --- | --- | --- |
 | M5GO / FIRE 类 | 16MB Flash ESP32，320×240，GPIO34 模拟麦克风 / GPIO25 DAC，灯条 | `fmo-m5-fire-v0.7.81.zip` |
+| M5Stack Core2 for AWS（仅 AXP192 版） | ESP32 16MB，触摸 A/B/C，PDM 麦克风、I2S 扬声器 | [独立刷写与下载](https://bh1jss.net/m5-flasher/) |
 | 小智 Xingzhi Cube 1.54 TFT WiFi | ESP32-S3 R8N16，240×240，I2S 麦克风/扬声器，三键 | `fmo-xingzhi-cube-1.54tft-wifi-v0.7.81.zip` |
 
-仅限以上确切板型；M5 Core2/CoreS3 和其他小智设备不能直接等同兼容。已有 FMO 用户选择保留配置升级；原厂小智首次安装前先做整机备份。
+仅限以上确切板型；普通 Core2/CoreS3 和其他小智设备不能直接等同兼容。已有 FMO 用户选择保留配置升级；原厂小智首次安装前先做整机备份。
 
 [在线刷写](https://bh1jss.net/m5-flasher/) · [下载固件](https://github.com/54dashayu/m5-fmo-client/releases/latest) · [刷机与编译](docs/BUILD.md) · [配网和操作](docs/USER_GUIDE.md) · [证书说明](docs/CERTIFICATES.md) · [版本记录](CHANGELOG.md) · [正式版发布流程](docs/RELEASE.md)
 

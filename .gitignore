@@ -25,6 +25,7 @@ web-flasher/public/app.js
 web-flasher/public/firmware/
 
 /build-xingzhi/
+/build-core2/
 /build-m5-regression/
 /ui-preview-firmware/sdkconfig.xingzhi.old
 

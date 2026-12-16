@@ -59,3 +59,4 @@ with tempfile.TemporaryDirectory() as td:
  n=lib.wire_login_tbs(out,512,1791,b'BH1JSS',b'120.27.244.89',28883,sfp,now,ufp)
  assert out.raw[:n]==cbor2.dumps(['FMO',4,'serverAuthorizerReqHttp',1791,'BH1JSS',1791,'user','120.27.244.89',28883,sfp,now,ufp],canonical=True)
  print('PASS login canonical CBOR')
+ if os.name=='nt':C.WinDLL('kernel32').FreeLibrary(C.c_void_p(lib._handle)) # Release the DLL so TemporaryDirectory cleanup works on Windows.

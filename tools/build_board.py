@@ -2,11 +2,11 @@
 """Build one FMO board in an isolated directory. Never opens a device or flashes."""
 import argparse, os, subprocess, sys, hashlib
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('board',choices=['xingzhi','m5']);p.add_argument('--profile',type=Path,help='ESP32-S3 board JSON (isolated custom build)');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('board',choices=['xingzhi','core2','m5']);p.add_argument('--profile',type=Path,help='ESP32-S3 board JSON (isolated custom build)');a=p.parse_args()
 root=Path(__file__).resolve().parents[1];fw=root/'ui-preview-firmware'
 idf=os.environ.get('IDF_PATH')
 if not idf:raise SystemExit('Activate ESP-IDF v5.5.1 first.')
-build=root/('build-xingzhi' if a.board=='xingzhi' else 'build-m5-regression')
+build=root/('build-xingzhi' if a.board=='xingzhi' else 'build-core2' if a.board=='core2' else 'build-m5-regression')
 if a.profile:
  if a.board!='xingzhi':p.error('--profile requires xingzhi')
  from board_profile import render
@@ -16,6 +16,8 @@ if a.profile:
 build.mkdir(exist_ok=True)
 if a.board=='xingzhi':
  config=(build/'sdkconfig') if a.profile else fw/'sdkconfig.xingzhi';defaults=fw/'sdkconfig.xingzhi.defaults';target='esp32s3'
+elif a.board=='core2':
+ config=fw/'sdkconfig.core2';defaults=fw/'sdkconfig.core2.defaults';target='esp32'
 else:
  config=build/'sdkconfig';defaults=fw/'sdkconfig.defaults';target='esp32'
  if not config.exists():config.write_bytes((fw/'sdkconfig').read_bytes())

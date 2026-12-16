@@ -15,6 +15,11 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           python tools/build_board.py m5
+      - name: Build Core2 for AWS ESP32 firmware
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          python tools/build_board.py core2
       - name: Build Xingzhi ESP32-S3 firmware
         shell: bash
         run: |
@@ -24,6 +29,9 @@ jobs:
         with:
           name: fmo-multiboard-firmware
           path: |
+            build-core2/m5-fmo-ui-preview.bin
+            build-core2/bootloader/bootloader.bin
+            build-core2/partition_table/partition-table.bin
             build-m5-regression/m5-fmo-ui-preview.bin
             build-m5-regression/bootloader/bootloader.bin
             build-m5-regression/partition_table/partition-table.bin

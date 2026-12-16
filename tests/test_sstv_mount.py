@@ -34,7 +34,8 @@ static const esp_partition_t*esp_partition_find_first(int t,int sub,const char*l
 static int esp_vfs_spiffs_register(const esp_vfs_spiffs_conf_t*c){assert(!c->format_if_mount_failed);return mount_result;}
 static int esp_partition_read(const esp_partition_t*p,size_t o,void*b,size_t n){(void)p;(void)o;memset(b,blank?255:0,n);return read_result;}
 static int esp_spiffs_format(const char*l){assert(!strcmp(l,"sstv"));formatted++;mount_result=0;return 0;}
-static DIR *opendir(const char*p){(void)p;static DIR d;return &d;}static void closedir(DIR*d){(void)d;}static void unlink(const char*p){(void)p;}
+static DIR *opendir(const char*p){(void)p;static DIR d;return &d;}static void closedir(DIR*d){(void)d;}
+#define unlink(p) ((void)(p))
 '''
 tail=r'''
 int main(void){

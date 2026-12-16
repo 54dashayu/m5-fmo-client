@@ -8,6 +8,7 @@ for(const module of [{default:realHash},{md5:realHash}]) assert.equal(resolveMd5
 for(const module of [{},{default:()=>''}]) assert.throws(()=>resolveMd5(module),/校验组件加载失败/);
 import {BOARDS,LAYOUTS,partitionPlan,validateManifest,validPartitions,selectedParts} from '../web-flasher/board-policy.mjs';
 const source=fs.readFileSync(new URL('../web-flasher/app.js',import.meta.url),'utf8')
+ .replace(/\r\n?/g,'\n')
  .replace(/^import .*;\n/gm,'')
  .replace(/let flashToolsPromise=null;\nconst loadFlashTools=[\s\S]*?\n\}\)\);\n/,'const loadFlashTools=async()=>({ESPLoader,Transport,md5});\n');
 function table(id,legacy=false){const rows=legacy?LAYOUTS[id].slice(0,-1):LAYOUTS[id],buf=new Uint8Array(4096).fill(255),v=new DataView(buf.buffer);rows.forEach(([type,sub,off,size],i)=>{let p=i*32;v.setUint16(p,0x50aa,true);v.setUint8(p+2,type);v.setUint8(p+3,sub);v.setUint32(p+4,off,true);v.setUint32(p+8,size,true);v.setUint32(p+28,0,true)});return buf;}
@@ -30,14 +31,14 @@ async function scenario(id,{install=false,mismatch=false,incompatible=false,canc
  vm.runInContext(source,context);await new Promise(r=>setTimeout(r,5));
  await fixtures(id);el('boardSelect').value=id;el('hardware').checked=true;await el('boardSelect').listeners.change();await new Promise(r=>setTimeout(r,5));assert.equal(el('hardware').checked,false);el('hardware').checked=true;el('installConfirm').checked=install;
  await el('flash').listeners.click();assert.equal(writes.length,0,'preparation must not write');
- if(timeout||wrongTable||mismatch||incompatible||smallFlash||(migrate&&id==='esp32-2432s028r-plus')){assert(el('review').hidden);assert.match(el('status').textContent,/未写入/);return;}
+ if(timeout||wrongTable||mismatch||incompatible||smallFlash||(migrate&&['esp32-2432s028r-plus','core2-aws'].includes(id))){assert(el('review').hidden);assert.match(el('status').textContent,/未写入/);return;}
  assert.equal(el('review').hidden,false);assert.equal(el('boardSelect').disabled,true);
  if(cancel){await el('cancelFlash').listeners.click();assert.equal(writes.length,0);return;}
  await el('confirmFlash').listeners.click();assert.equal(writes.length,1);assert.equal(writes[0].eraseAll,false);assert.equal(writes[0].flashSize,BOARDS[id].flashSize);assert.deepEqual(Array.from(writes[0].fileArray,p=>p.address),install?BOARDS[id].addresses:migrate?(id==='m5-fire'?[BOARDS[id].app,0x1000,0x8000]:[BOARDS[id].app,0x8000]):[BOARDS[id].app]);assert(signals.some(([k,v])=>k==='R'&&v===true));assert.match(el('status').textContent,/成功/);
 }
 for(const options of [{timeout:true},{wrongTable:true}])await scenario('xingzhi-cube-1.54tft-wifi',options);
 for(const id of Object.keys(BOARDS)){for(const options of [{},{install:true},{cancel:true},{mismatch:true},{incompatible:true},{migrate:true},{smallFlash:true}])await scenario(id,options)}
-console.log('PASS real flasher flow: both boards, app-only upgrade, initial layout, pre-confirm no writes, cancellation, chip/partition refusal and reset pulse');
+console.log('PASS real flasher flow: all four boards, app-only upgrade, initial layout, pre-confirm no writes, cancellation, chip/partition refusal and reset pulse');
 
 // Exercise the actual read protocol, including the trailing digest and failures.
 const {readPartitionTable}=await import('../web-flasher/partition-reader.mjs');

@@ -8,5 +8,29 @@ config FMO_BOARD_M5_FIRE
 config FMO_BOARD_XINGZHI
     bool "Xingzhi Cube 1.54 TFT Wi-Fi"
     depends on IDF_TARGET_ESP32S3
+config FMO_BOARD_CORE2AWS
+    bool "M5Stack Core2 for AWS (original ESP32)"
+    depends on IDF_TARGET_ESP32
 endchoice
+
+choice FMO_CORE2_PANEL
+    prompt "Core2 LCD variant"
+    depends on FMO_BOARD_CORE2AWS
+    default FMO_CORE2_PANEL_AUTO
+config FMO_CORE2_PANEL_AUTO
+    bool "Auto: read back DDh/CBh behind D9h"
+config FMO_CORE2_PANEL_C
+    bool "Force ILI9342C (no bus probe)"
+config FMO_CORE2_PANEL_E
+    bool "Force ILI9342E (no bus probe)"
+endchoice
+
+config FMO_CORE2_PANEL_SELFTEST
+    bool "Panel solid-colour self-test at boot (bring-up only)"
+    depends on FMO_BOARD_CORE2AWS
+    default n
+    help
+        Fills the panel red/green/blue straight through the 2Ah/2Bh/2Ch path
+        before LVGL starts. Isolates panel init + SPI wiring from the LVGL
+        flush path.
 endmenu

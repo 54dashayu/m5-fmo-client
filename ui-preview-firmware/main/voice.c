@@ -10,7 +10,7 @@
 #include "voice_dsp.h"
 #include "voice_dedup.h"
 #include "voice_rx.h"
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
 #include "driver/i2s.h"
 #include "driver/adc.h"
 #include "driver/dac.h"
@@ -26,7 +26,7 @@ _Static_assert(pdMS_TO_TICKS(5)>0,"S3 audio polling must block at least one sche
 #include "esp_log.h"
 #include "nvs.h"
 #include "opus.h"
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
 #include "esp_clk_tree.h"
 #include "soc/i2s_struct.h"
 #endif
@@ -37,12 +37,12 @@ _Static_assert(pdMS_TO_TICKS(5)>0,"S3 audio polling must block at least one sche
 typedef struct{uint16_t n;int64_t arrival;uint8_t data[VOICE_RX_PACKET_MAX];} packet_t;
 static voice_view_t state={.volume=25};static portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;static voice_rx_t rx_buffer;static SemaphoreHandle_t qlock;static nvs_handle_t nv;static voice_publish_t publish_packet;
 static TaskHandle_t audio_handle;
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
 static QueueHandle_t audio_events;
 #endif
 uint32_t voice_stack_free(void){return audio_handle?uxTaskGetStackHighWaterMark(audio_handle):0;}
 static int64_t stop_requested_at;
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
 static voice_dac_filter_t dac_filter;
 #endif
 static int64_t rx_first_arrival;
@@ -80,7 +80,7 @@ rx_loss_epoch++;
 }if(now>=rx_until||strcmp(state.caller,v.call)){call_history_push(state.last_caller,state.previous_caller,state.caller);rx_first_arrival=now;}rx_until=now+700000;snprintf(state.caller,sizeof(state.caller),"%s",v.call);state.rx_packets++;portEXIT_CRITICAL(&mux);}
 // Preserve bounded packet wait without a fixed-size FreeRTOS packet queue.
 static bool receive_packet(packet_t*out,unsigned wait_ms){int64_t deadline=esp_timer_get_time()+wait_ms*1000;do{xSemaphoreTake(qlock,portMAX_DELAY);bool ok=voice_rx_pop(&rx_buffer,out->data,&out->n,&out->arrival);xSemaphoreGive(qlock);if(ok)return true;if(!wait_ms||esp_timer_get_time()>=deadline)return false;vTaskDelay(pdMS_TO_TICKS(5));}while(1);}
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
 static void audio_stop(void){if(mode<0)return;last_pcm_feed=0;if(mode)i2s_adc_disable(I2S_NUM_0);i2s_stop(I2S_NUM_0);i2s_driver_uninstall(I2S_NUM_0);i2s_set_dac_mode(I2S_DAC_CHANNEL_DISABLE);mode=-1;audio_events=NULL;}
 // DAC silence is unsigned midscale, never zero-filled DMA. Keep output running
 // between packets for a 2-second jitter tail; release idle DMA resources.
@@ -110,8 +110,12 @@ static int measure_dac_rate(void){
  }
  return count==17&&last>first?(int)((160LL*16*1000000+(last-first)/2)/(last-first)):0;
 }
-#else
+#elif defined(CONFIG_FMO_BOARD_XINGZHI)
 #include "boards/xingzhi/audio.inc"
+#elif defined(CONFIG_FMO_BOARD_CORE2AWS)
+#include "boards/core2/audio.inc"
+#else
+#error "No audio backend for the selected board"
 #endif
 // Count actual ADC DMA samples over multiple blocks; no samples are transmitted.
 static int measure_mic_rate(void){
@@ -123,7 +127,7 @@ static int measure_mic_rate(void){
  return elapsed>0?(int)((12800LL*1000000+elapsed/2)/elapsed):0;
 }
 static int calibrate_mic_rate(int*initial){
-#ifdef CONFIG_FMO_BOARD_XINGZHI
+#if defined(CONFIG_FMO_BOARD_XINGZHI) || defined(CONFIG_FMO_BOARD_CORE2AWS)
  if(audio_mode(true)!=ESP_OK){*initial=0;return 0;}
  int rate=measure_mic_rate();audio_stop();*initial=rate;return rate;
 #else
@@ -229,7 +233,7 @@ static void send_sstv(uint32_t id,uint32_t epoch,int16_t *pcm,uint8_t *frames,vo
  notice(complete?(probe?"本地编码测试完成（未发射）":"SSTV 已发完，请确认接收结果"):failure);
 }
 static void audio_task(void*a){(void)a;int error=0;decoder=opus_decoder_create(8000,1,&error);esp_err_t init=audio_mode(false);int hardware=init==ESP_OK?dac_clock_rate():0;int measured=init==ESP_OK?measure_dac_rate():0;
-#ifdef CONFIG_FMO_BOARD_XINGZHI
+#if defined(CONFIG_FMO_BOARD_XINGZHI) || defined(CONFIG_FMO_BOARD_CORE2AWS)
  if(measured<7600||measured>8400||state.output_errors)init=ESP_FAIL;
 #endif
  audio_stop();int mic_initial=0;int mic_measured=init==ESP_OK?calibrate_mic_rate(&mic_initial):0;portENTER_CRITICAL(&mux);state.mic_rate=mic_measured;state.mic_initial_rate=mic_initial;state.mic_clock_request=mic_clock_request;state.dac_rate=hardware;state.dma_rate=measured;state.ready=init==ESP_OK&&decoder!=NULL&&hardware>=7800&&hardware<=8200&&mic_measured>=7840&&mic_measured<=8160;portEXIT_CRITICAL(&mux);if(!state.ready){notice("音频初始化失败");ESP_LOGE("voice","init=%d opus=%d dac_rate=%d",init,error,measured);audio_handle=NULL;vTaskDelete(NULL);return;}
@@ -255,42 +259,42 @@ portEXIT_CRITICAL(&mux);
   portENTER_CRITICAL(&mux);state.tx=want;state.mic_test=testing;portEXIT_CRITICAL(&mux);previous=want;was_test=testing;(void)was_test;
   if(want||testing){sstv_rx_break();size_t got=0;int64_t read_started=esp_timer_get_time();esp_err_t e=ESP_OK;for(int part=0;part<4;part++){size_t chunk=0;e=i2s_read(I2S_NUM_0,raw+part*160,320,&chunk,pdMS_TO_TICKS(60));got+=chunk;
 
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
  if(want&&audio_events){i2s_event_t ev;unsigned lost=0;while(xQueueReceive(audio_events,&ev,0)==pdTRUE)if(ev.type==I2S_EVENT_RX_Q_OVF)lost++;if(lost){portENTER_CRITICAL(&mux);state.tx_adc_overflows+=lost;portEXIT_CRITICAL(&mux);}}
 
 #endif
  if(e!=ESP_OK||chunk!=320){break;}
  voice_tx_pump(&txq,esp_timer_get_time(),publish_packet);tx_status(&txq);}portENTER_CRITICAL(&mux);uint32_t read_us=esp_timer_get_time()-read_started;state.mic_read_ms=read_us/1000;if(want&&read_us>state.tx_read_us_max)state.tx_read_us_max=read_us;portEXIT_CRITICAL(&mux);if(e!=ESP_OK||got!=sizeof(raw)){notice("麦克风采样中断");voice_ptt(false);reason("microphone_read_failed");continue;}int peak=0;for(int i=0;i<640;i++){int sample;bool clipped;
-#ifdef CONFIG_FMO_BOARD_XINGZHI
+#if defined(CONFIG_FMO_BOARD_XINGZHI) || defined(CONFIG_FMO_BOARD_CORE2AWS)
  sample=(int16_t)raw[i];clipped=sample>=32760||sample<=-32760;
 #else
  int v=raw[i]&4095;sample=voice_mic_sample(&mic_filter,v);clipped=v<16||v>4079;
 #endif
  if(clipped){portENTER_CRITICAL(&mux);state.mic_clipped++;portEXIT_CRITICAL(&mux);}pcm[i]=sample;if(abs(sample)>peak)peak=abs(sample);}
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
  voice_mic_metrics_t mic_stats=voice_mic_measure(raw,pcm,640);portENTER_CRITICAL(&mux);state.mic_metrics=mic_stats;portEXIT_CRITICAL(&mux);
 #endif
  portENTER_CRITICAL(&mux);state.mic_peak=peak;bool still=requested&&state.connected;portEXIT_CRITICAL(&mux);if(want&&still){int64_t encode_start=esp_timer_get_time();radpcm_encode(pcm,frames,sequence-1,&predictor,&index);uint32_t encode_us=esp_timer_get_time()-encode_start;
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
  if(radpcm_decode(frames,(int16_t*)raw)){unsigned error=voice_mic_error(pcm,(int16_t*)raw,640);portENTER_CRITICAL(&mux);state.mic_metrics.codec_error=error;portEXIT_CRITICAL(&mux);}
 #endif
  portENTER_CRITICAL(&mux);state.tx_capture_frames++;state.tx_capture_samples+=640;if(encode_us>state.tx_encode_us_max)state.tx_encode_us_max=encode_us;portEXIT_CRITICAL(&mux);
  // One complete 80ms frame per packet: no extra 80ms aggregation wait.
  flush(&txq,frames,1,base,sequence);sequence++;collected=0;}
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
  else if(testing){radpcm_encode(pcm,frames,0,&predictor,&index);if(radpcm_decode(frames,(int16_t*)raw)){unsigned error=voice_mic_error(pcm,(int16_t*)raw,640);portENTER_CRITICAL(&mux);state.mic_metrics.codec_error=error;portEXIT_CRITICAL(&mux);}}
 #endif
  continue;}
   if(tone){if(audio_mode(false)!=ESP_OK){notice("音频切换失败，请重启");continue;}for(int b=0;b<20;b++){for(int i=0;i<160;i++)pcm[i]=(i%10<5)?1800:-1800;play(pcm,160);}play(NULL,640);silence_until=esp_timer_get_time()+2000000;continue;}
   portENTER_CRITICAL(&mux);int64_t first_arrival=rx_first_arrival;portEXIT_CRITICAL(&mux);
   unsigned buffer_ms=240;
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
   buffer_ms=480;
 #endif
   if(sstv_rx_active())buffer_ms=480;
   xSemaphoreTake(qlock,portMAX_DELAY);bool pending_audio=rx_buffer.count>0;bool buffering=voice_rx_playback_prebuffer(&rx_buffer,esp_timer_get_time()-first_arrival,buffer_ms);xSemaphoreGive(qlock);
   if(buffered_session!=first_arrival&&buffering){if(mode==0)play(NULL,160);else vTaskDelay(pdMS_TO_TICKS(5));continue;}
-#ifndef CONFIG_FMO_BOARD_XINGZHI
+#ifdef CONFIG_FMO_BOARD_M5_FIRE
   if(underrun&&pending_audio){
    xSemaphoreTake(qlock,portMAX_DELAY);
    bool refill=voice_rx_playback_prebuffer(&rx_buffer,esp_timer_get_time()-rx_buffer.entries[rx_buffer.head].arrival,buffer_ms);
