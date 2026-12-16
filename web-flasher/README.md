@@ -10,4 +10,4 @@
 
 esptool-js 0.7.1 重启策略缺少 RTS 置位，网页补充 DTR释放与RTS脉冲；S3使用200ms，原ESP32使用120ms。支持芯片检查不能自动识别同芯片的不同接线，必须由用户核对板型。
 
-测试覆盖四种板型的升级、首次安装、准备不写、取消不写、芯片错误及分区不兼容拒绝、硬件切换清除确认、复位脉冲。模拟测试不代表真实浏览器USB刷写验收。照片由用户授权发布。
+测试覆盖四种板型的升级、首次安装、准备不写、取消不写、芯片错误及分区不兼容拒绝、硬件切换清除确认、复位脉冲。模拟测试不代表真实浏览器USB刷写验收。Core2 for AWS 的 K010-AWS 产品照来自 [M5Stack 官方资料](https://docs.m5stack.com/en/core/Core2_For_AWS)（[原图](https://static-cdn.m5stack.com/resource/docs/products/core/core2_for_aws/core2_for_aws_03.webp)），版权归原权利人所有。其余照片由用户授权发布。
